@@ -2,6 +2,7 @@
 package ma.inpt.mlregistry.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.Valid;
 import java.util.UUID;
 
 @Entity
@@ -16,6 +17,10 @@ public class User {
     private String lastName;
     private String email;
     private String picture;
+
+    @Valid
+    @Embedded
+    private Location location;
 
     public User() {}
 
@@ -49,4 +54,7 @@ public class User {
     public void setPicture(String picture) {
         this.picture = picture;
     }
+
+    public Location getLocation() { return location; }
+    public void setLocation(Location location) { this.location = location; }
 }
