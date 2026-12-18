@@ -30,6 +30,7 @@ public class GlobalExceptionHandler {
 
         Map<String, String> error = new HashMap<>();
         error.put("error", "Not Found");
+        error.put("code", "RESOURCE_NOT_FOUND");
         error.put("message", ex.getMessage());
 
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
@@ -48,6 +49,7 @@ public class GlobalExceptionHandler {
         );
 
         error.put("error", "Validation Failed");
+        error.put("code", "BODY_NOT_VALID");
         error.put("details", details);
 
         return ResponseEntity.badRequest().body(error);
@@ -72,9 +74,16 @@ public class GlobalExceptionHandler {
 
         Map<String, String> error = new HashMap<>();
         error.put("error", "Invalid JSON");
+        error.put("code", "BODY_NOT_VALID");
         error.put("message", "The request body is invalid or malformed.");
 
         return ResponseEntity.badRequest().body(error);
+    }
+
+    @ExceptionHandler(UserConflictException.class)
+    public ResponseEntity<Map<String, String>> handleUserConflict(UserConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of("error", "Conflict", "code", ex.getCode(), "message", ex.getMessage()));
     }
 
     // Erreur 400 : argument invalide

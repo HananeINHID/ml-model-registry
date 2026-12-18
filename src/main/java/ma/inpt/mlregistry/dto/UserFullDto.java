@@ -1,5 +1,7 @@
 package ma.inpt.mlregistry.dto;
 
+import java.time.Instant;
+
 public record UserFullDto(
     String id,
     String title,
@@ -7,5 +9,6 @@ public record UserFullDto(
     String lastName,
     String email,
     String picture,
-    LocationDto location
+    LocationDto location,
+    Instant registerDate
 ) {}
