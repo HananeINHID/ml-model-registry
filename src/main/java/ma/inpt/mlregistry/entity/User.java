@@ -2,10 +2,12 @@
 package ma.inpt.mlregistry.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.Valid;
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "users")
+@Table(name = "users", uniqueConstraints = @UniqueConstraint(name = "uk_users_email", columnNames = "email"))
 public class User {
 
     @Id
@@ -17,12 +19,21 @@ public class User {
     private String email;
     private String picture;
 
+    private Instant registerDate;
+
+    @Valid
+    @Embedded
+    private Location location;
+
     public User() {}
 
     @PrePersist
     public void generateId() {
         if (id == null) {
             id = UUID.randomUUID().toString();
+        }
+        if (registerDate == null) {
+            registerDate = Instant.now();
         }
     }
 
@@ -49,4 +60,8 @@ public class User {
     public void setPicture(String picture) {
         this.picture = picture;
     }
+
+    public Location getLocation() { return location; }
+    public void setLocation(Location location) { this.location = location; }
+    public Instant getRegisterDate() { return registerDate; }
 }
