@@ -5,6 +5,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.ElementKind;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,6 +17,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -22,6 +26,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     // Erreur 404 : ressource introuvable
     @ExceptionHandler(ResourceNotFoundException.class)
@@ -60,8 +66,21 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> handleConstraintViolation(
             ConstraintViolationException ex) {
 
+        boolean parameterViolation = ex.getConstraintViolations().stream().anyMatch(violation -> {
+            for (var node : violation.getPropertyPath()) {
+                if (node.getKind() == ElementKind.PARAMETER || node.getKind() == ElementKind.CROSS_PARAMETER) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        if (!parameterViolation) {
+            return handleGeneralException(ex);
+        }
+
         Map<String, String> error = new HashMap<>();
         error.put("error", "Invalid Parameter");
+        error.put("code", "PARAMS_NOT_VALID");
         error.put("message", ex.getMessage());
 
         return ResponseEntity.badRequest().body(error);
@@ -86,16 +105,14 @@ public class GlobalExceptionHandler {
                 .body(Map.of("error", "Conflict", "code", ex.getCode(), "message", ex.getMessage()));
     }
 
-    // Erreur 400 : argument invalide
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, String>> handleIllegalArgument(
-            IllegalArgumentException ex) {
-
-        Map<String, String> error = new HashMap<>();
-        error.put("error", "Bad Request");
-        error.put("message", ex.getMessage());
-
-        return ResponseEntity.badRequest().body(error);
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<Map<String, String>> handleMethodValidation(HandlerMethodValidationException ex) {
+        if (ex.isForReturnValue()) {
+            return handleGeneralException(ex);
+        }
+        return ResponseEntity.badRequest().body(Map.of(
+                "error", "Invalid Parameter", "code", "PARAMS_NOT_VALID",
+                "message", "A request parameter is invalid."));
     }
 
     // Erreur 400 : paramètre de requête absent ou impossible à convertir
@@ -105,6 +122,7 @@ public class GlobalExceptionHandler {
 
         Map<String, String> error = new HashMap<>();
         error.put("error", "Invalid Parameter");
+        error.put("code", "PARAMS_NOT_VALID");
         if (ex instanceof MissingServletRequestParameterException missing) {
             error.put("message", "Required request parameter '" + missing.getParameterName() + "' is missing.");
         } else if (ex instanceof MethodArgumentTypeMismatchException mismatch) {
@@ -116,11 +134,15 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(error);
     }
 
-    // Exceptions Spring qui portent déjà leur statut HTTP (405, 404, etc.)
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
+    public ResponseEntity<Map<String, String>> handlePathNotFound(Exception ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                "error", "Not Found", "code", "PATH_NOT_FOUND", "message", "Route not found."));
+    }
+
+    // Conserve notamment le statut 405 et les en-têtes HTTP associés.
     @ExceptionHandler({
-        HttpRequestMethodNotSupportedException.class,
-        NoHandlerFoundException.class,
-        NoResourceFoundException.class
+        HttpRequestMethodNotSupportedException.class
     })
     public ResponseEntity<Map<String, String>> handleSpringHttpError(
             Exception exception) {
@@ -147,8 +169,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, String>> handleGeneralException(
             Exception ex) {
 
+        LOGGER.error("Unexpected server error", ex);
+
         Map<String, String> error = new HashMap<>();
         error.put("error", "Internal Server Error");
+        error.put("code", "SERVER_ERROR");
         error.put("message", "An unexpected error occurred.");
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
