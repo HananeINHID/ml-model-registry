@@ -15,6 +15,7 @@ import jakarta.persistence.criteria.Join;
 import ma.inpt.mlregistry.dto.*;
 import ma.inpt.mlregistry.entity.*;
 import ma.inpt.mlregistry.exception.ResourceNotFoundException;
+import ma.inpt.mlregistry.exception.ResourceConflictException;
 import ma.inpt.mlregistry.repository.*;
 
 @Service
@@ -23,15 +24,18 @@ public class ModelService {
     private final ModelRepository modelRepository;
     private final UserRepository userRepository;
     private final TagService tagService;
+    private final EvaluationRepository evaluationRepository;
 
     public ModelService(
             ModelRepository modelRepository,
             UserRepository userRepository,
-            TagService tagService) {
+            TagService tagService,
+            EvaluationRepository evaluationRepository) {
 
         this.modelRepository = modelRepository;
         this.userRepository = userRepository;
         this.tagService = tagService;
+        this.evaluationRepository = evaluationRepository;
     }
 
     // Conversion User vers UserPreviewDTO
@@ -246,6 +250,10 @@ public class ModelService {
 
         MlModel model = findModel(id);
 
+        // Une évaluation conserve sa référence au modèle publié.
+        if (evaluationRepository.existsByModel_Id(id)) {
+            throw new ResourceConflictException("MODEL_HAS_DEPENDENCIES", "Model has evaluations");
+        }
         modelRepository.delete(model);
 
         return id;

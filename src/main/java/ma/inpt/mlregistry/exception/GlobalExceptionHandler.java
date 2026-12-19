@@ -80,8 +80,8 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(error);
     }
 
-    @ExceptionHandler(UserConflictException.class)
-    public ResponseEntity<Map<String, String>> handleUserConflict(UserConflictException ex) {
+    @ExceptionHandler(ResourceConflictException.class)
+    public ResponseEntity<Map<String, String>> handleConflict(ResourceConflictException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(Map.of("error", "Conflict", "code", ex.getCode(), "message", ex.getMessage()));
     }

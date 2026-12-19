@@ -1,13 +1,8 @@
 package ma.inpt.mlregistry.exception;
 
-public class UserConflictException extends RuntimeException {
-
-    private final String code;
+public class UserConflictException extends ResourceConflictException {
 
     public UserConflictException(String code, String message) {
-        super(message);
-        this.code = code;
+        super(code, message);
     }
-
-    public String getCode() { return code; }
 }

@@ -8,6 +8,7 @@ import ma.inpt.mlregistry.entity.User;
 import ma.inpt.mlregistry.exception.ResourceNotFoundException;
 import ma.inpt.mlregistry.exception.UserConflictException;
 import ma.inpt.mlregistry.repository.ModelRepository;
+import ma.inpt.mlregistry.repository.EvaluationRepository;
 import ma.inpt.mlregistry.repository.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -21,10 +22,13 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final ModelRepository modelRepository;
+    private final EvaluationRepository evaluationRepository;
 
-    public UserService(UserRepository userRepository, ModelRepository modelRepository) {
+    public UserService(UserRepository userRepository, ModelRepository modelRepository,
+                       EvaluationRepository evaluationRepository) {
         this.userRepository = userRepository;
         this.modelRepository = modelRepository;
+        this.evaluationRepository = evaluationRepository;
     }
 
     @Transactional(readOnly = true)
@@ -81,9 +85,11 @@ public class UserService {
     public String deleteUser(String id) {
         User user = findUser(id);
         // Préserver les modèles du binôme B : refuser la suppression d'un propriétaire.
-        // Lors de l'ajout des évaluations, vérifier aussi leurs références à cet utilisateur.
         if (modelRepository.exists((root, query, cb) -> cb.equal(root.get("owner").get("id"), id))) {
             throw new UserConflictException("USER_HAS_DEPENDENCIES", "User owns one or more models");
+        }
+        if (evaluationRepository.existsByAuthor_Id(id)) {
+            throw new UserConflictException("USER_HAS_DEPENDENCIES", "User has published evaluations");
         }
         try {
             userRepository.delete(user);
