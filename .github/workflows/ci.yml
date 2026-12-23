@@ -88,14 +88,21 @@ jobs:
         env:
           IMAGE_NAME: ${{ needs.package.outputs.image_name }}
           IMAGE_TAG: ${{ needs.package.outputs.image_tag }}
+          API_PORT: ${{ vars.API_PORT || '8080' }}
         run: |
+          $apiPort = 0
+          if (-not [int]::TryParse($env:API_PORT, [ref]$apiPort) -or $apiPort -lt 1 -or $apiPort -gt 65535) {
+            throw 'API_PORT doit être un numéro de port valide.'
+          }
+          $env:API_PORT = "$apiPort"
+
           $envPath = Join-Path $env:GITHUB_WORKSPACE '.env'
           if (Test-Path -LiteralPath $envPath) {
             throw 'Un fichier .env existe déjà. Déploiement interrompu.'
           }
 
           try {
-            @("IMAGE_NAME=$env:IMAGE_NAME", "IMAGE_TAG=$env:IMAGE_TAG") |
+            @("IMAGE_NAME=$env:IMAGE_NAME", "IMAGE_TAG=$env:IMAGE_TAG", "API_PORT=$apiPort") |
               Set-Content -LiteralPath $envPath -Encoding ascii
 
             docker compose --env-file $envPath pull api
@@ -106,7 +113,7 @@ jobs:
 
             $healthy = $false
             for ($attempt = 1; $attempt -le 30; $attempt++) {
-              $status = & curl.exe -f --silent --output NUL --write-out '%{http_code}' --max-time 5 'http://localhost:8080/users?page=1&limit=10'
+              $status = & curl.exe -f --silent --output NUL --write-out '%{http_code}' --max-time 5 "http://localhost:${env:API_PORT}/users?page=1&limit=10"
               if ($LASTEXITCODE -eq 0 -and $status -eq '200') {
                 $healthy = $true
                 break
