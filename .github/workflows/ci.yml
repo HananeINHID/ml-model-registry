@@ -1,4 +1,4 @@
-name: CI
+name: CI/CD
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  build:
     runs-on: ubuntu-latest
 
     steps:
@@ -31,3 +31,93 @@ jobs:
 
       - name: Compiler et exécuter les tests
         run: ./mvnw --batch-mode clean verify
+
+  package:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      image_name: ${{ steps.image.outputs.name }}
+      image_tag: ${{ steps.image.outputs.tag }}
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v5
+
+      - name: Déterminer le nom et le tag de l’image
+        id: image
+        env:
+          CONFIGURED_IMAGE_NAME: ${{ vars.IMAGE_NAME }}
+        run: |
+          image_name="${CONFIGURED_IMAGE_NAME:-ghcr.io/${GITHUB_REPOSITORY,,}}"
+          image_name="${image_name,,}"
+          if [[ "$image_name" != ghcr.io/* ]]; then
+            echo 'IMAGE_NAME doit désigner une image GHCR.'
+            exit 1
+          fi
+          echo "name=$image_name" >> "$GITHUB_OUTPUT"
+          echo "tag=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Construire l’image
+        env:
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: docker build --tag "$IMAGE_NAME:$IMAGE_TAG" --tag "$IMAGE_NAME:latest" .
+
+      - name: Publier les tags dans GHCR
+        env:
+          IMAGE_NAME: ${{ steps.image.outputs.name }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          docker push "$IMAGE_NAME:$IMAGE_TAG"
+          docker push "$IMAGE_NAME:latest"
+
+  deploy:
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, windows]
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v5
+        with:
+          clean: false
+
+      - name: Déployer et vérifier l’API
+        shell: powershell
+        env:
+          IMAGE_NAME: ${{ needs.package.outputs.image_name }}
+          IMAGE_TAG: ${{ needs.package.outputs.image_tag }}
+        run: |
+          $envPath = Join-Path $env:GITHUB_WORKSPACE '.env'
+          if (Test-Path -LiteralPath $envPath) {
+            throw 'Un fichier .env existe déjà. Déploiement interrompu.'
+          }
+
+          try {
+            @("IMAGE_NAME=$env:IMAGE_NAME", "IMAGE_TAG=$env:IMAGE_TAG") |
+              Set-Content -LiteralPath $envPath -Encoding ascii
+
+            docker compose --env-file $envPath pull api
+            if ($LASTEXITCODE -ne 0) { throw "Échec de la récupération de l’image." }
+
+            docker compose --env-file $envPath up -d
+            if ($LASTEXITCODE -ne 0) { throw 'Échec du démarrage de Compose.' }
+
+            $healthy = $false
+            for ($attempt = 1; $attempt -le 30; $attempt++) {
+              $status = & curl.exe -f --silent --output NUL --write-out '%{http_code}' --max-time 5 'http://localhost:8080/users?page=1&limit=10'
+              if ($LASTEXITCODE -eq 0 -and $status -eq '200') {
+                $healthy = $true
+                break
+              }
+              Write-Host "Tentative $attempt/30 : API indisponible."
+              if ($attempt -lt 30) { Start-Sleep -Seconds 5 }
+            }
+            if (-not $healthy) { throw "L’API n’a pas répondu HTTP 200 après 30 tentatives." }
+          }
+          finally {
+            if (Test-Path -LiteralPath $envPath) {
+              Remove-Item -LiteralPath $envPath
+            }
+          }
