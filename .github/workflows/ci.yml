@@ -102,8 +102,6 @@ jobs:
           IMAGE_NAME: ${{ needs.package.outputs.image_name }}
           IMAGE_TAG: ${{ needs.package.outputs.image_tag }}
           API_PORT: ${{ vars.API_PORT || '8080' }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GHCR_USER: ${{ github.actor }}
           MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
           MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
         run: |
@@ -121,9 +119,6 @@ jobs:
           try {
             @("IMAGE_NAME=$env:IMAGE_NAME", "IMAGE_TAG=$env:IMAGE_TAG", "API_PORT=$apiPort", "MYSQL_DATABASE=$env:MYSQL_DATABASE", "MYSQL_ROOT_PASSWORD=$env:MYSQL_ROOT_PASSWORD", "SPRING_DATASOURCE_USERNAME=root", "SPRING_DATASOURCE_PASSWORD=$env:MYSQL_ROOT_PASSWORD") |
               Set-Content -LiteralPath $envPath -Encoding ascii
-
-            $env:GHCR_TOKEN | docker login ghcr.io -u $env:GHCR_USER --password-stdin
-            if ($LASTEXITCODE -ne 0) { throw 'Échec de la connexion à GHCR.' }
 
             docker compose --env-file $envPath pull api
             if ($LASTEXITCODE -ne 0) { throw "Échec de la récupération de l’image." }
@@ -144,6 +139,5 @@ jobs:
             if (-not $healthy) { throw "L’API n’a pas répondu HTTP 200 après 30 tentatives." }
           }
           finally {
-            docker logout ghcr.io | Out-Null
             if (Test-Path -LiteralPath $envPath) { Remove-Item -LiteralPath $envPath -Force }
           }
